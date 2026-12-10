@@ -57,6 +57,21 @@ class FissureRefreshTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.engine.get_soonest_expiry())
         self.assertFalse(self.engine.get_last_expiry())
 
+    async def test_known_railjack_node_without_tileset_displays_na(self):
+        storm_record = self.mission('CrewBattleNode512', ActiveMissionTier='VoidT1')
+        del storm_record['Modifier']
+        await self.refresh([], [storm_record])
+
+        storm, = self.engine.get_fissures(fissure_type=FissureEngine.FISSURE_TYPE_VOID_STORMS)
+        self.assertEqual((storm.node, storm.planet, storm.enemy), ('Orvin-Haarc', 'Venus Proxima', 'Corpus'))
+        self.assertEqual(self.engine.get_fields([storm], [('tileset', '{tileset}')]), {'tileset': [['N/A']]})
+
+    async def test_explicit_false_hard_flag_is_normal(self):
+        await self.refresh([self.mission('SolNode401', Hard=False)])
+
+        fissure, = self.engine.get_fissures()
+        self.assertEqual(fissure.fissure_type, FissureEngine.FISSURE_TYPE_NORMAL)
+
     async def test_tau_fissures_use_bundled_metadata(self):
         await self.refresh([
             self.mission('TauNode124', 'VoidT6', MissionType='MT_SURVIVAL', Hard=True),
@@ -65,10 +80,13 @@ class FissureRefreshTests(unittest.IsolatedAsyncioTestCase):
         ])
 
         fissures = self.engine.get_fissures(era='Omnia')
-        self.assertEqual({(fissure.node, fissure.mission, fissure.planet, fissure.tier) for fissure in fissures}, {
-            ('Survival', 'Survival', 'Fornax', 5),
-            ('Coral', 'Harvest', 'Perita', 5),
-            ('Basalt', 'Convoy', 'Perita', 5),
+        self.assertEqual({
+            (fissure.node, fissure.mission, fissure.planet, fissure.tier, fissure.enemy, fissure.tileset)
+            for fissure in fissures
+        }, {
+            ('Survival', 'Survival', 'Fornax', 5, 'Fornax Drowners', 'Fornax'),
+            ('Coral', 'Harvest', 'Perita', 5, 'Sump Dazannah', 'Tau Perita'),
+            ('Basalt', 'Convoy', 'Perita', 5, 'Sump Dazannah', 'Tau Perita'),
         })
 
     async def test_parse_error_keeps_previous_snapshot_and_seen_fissures(self):

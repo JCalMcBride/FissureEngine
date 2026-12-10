@@ -3222,6 +3222,10 @@ sol_nodes = {
     "enemy": "Grineer",
     "type": "Skirmish"
   },
+  # Digital Extremes lists the Tau node IDs, names, and systems in the English region export.
+  # https://content.warframe.com/PublicExport/Manifest/ExportRegions_en.json!00_nFqEEIDx4EqZHTRxjYhDfA
+  # The Update 45 notes document the mission labels, enemy factions, and tilesets.
+  # https://www.warframe.com/en/patch-notes/pc/45-0-0
   "TauNode102": {
     "node": "Assassination",
     "planet": "Fornax",
@@ -3362,11 +3366,7 @@ fissure_parser = {
         "Steel Path Void Cascade": 3,
         "Void Cascade": 5,
         "Void Flood": 5,
-        "Alchemy": 5,
-        "Sandstorm Survival": 5,
-        "Engineer Defense": 5,
-        "Harvest": 5,
-        "Convoy": 5
+        "Alchemy": 5
     }
 }
 

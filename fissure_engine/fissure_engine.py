@@ -221,9 +221,8 @@ class FissureEngine:
         node_name = _name_or_unavailable(node_name)
         node = sol_nodes.get(node_name, {})
         mission = fissure_parser['mission_overrides'].get(node_name) or node.get('type') or _UNAVAILABLE
-        default_tileset = 'Space' if node and node_name.startswith('CrewBattleNode') else _UNAVAILABLE
         return (mission, node.get('node') or node_name, node.get('planet') or _UNAVAILABLE,
-                node.get('tileset') or default_tileset, node.get('enemy') or _UNAVAILABLE)
+                node.get('tileset') or _UNAVAILABLE, node.get('enemy') or _UNAVAILABLE)
 
     @staticmethod
     def get_fissure_data(fissure, fissure_type, mission):
@@ -237,7 +236,7 @@ class FissureEngine:
     def classify_fissure_type(self, fissure):
         if 'ActiveMissionTier' in fissure:
             return self.FISSURE_TYPE_VOID_STORMS
-        elif 'Hard' in fissure:
+        elif fissure.get('Hard') is True:
             return self.FISSURE_TYPE_STEEL_PATH
         else:
             return self.FISSURE_TYPE_NORMAL
