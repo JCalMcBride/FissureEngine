@@ -3221,6 +3221,90 @@ sol_nodes = {
     "planet": "Earth Proxima",
     "enemy": "Grineer",
     "type": "Skirmish"
+  },
+  "TauNode102": {
+    "node": "Assassination",
+    "planet": "Fornax",
+    "enemy": "Fornax Drowners",
+    "type": "Assassination",
+    "tileset": "Fornax"
+  },
+  "TauNode104": {
+    "node": "Void Cascade",
+    "planet": "Fornax",
+    "enemy": "Fornax Drowners",
+    "type": "Void Cascade",
+    "tileset": "Fornax"
+  },
+  "TauNode112": {
+    "node": "Mayhem",
+    "planet": "Fornax",
+    "enemy": "Fornax Drowners",
+    "type": "Mayhem",
+    "tileset": "Fornax"
+  },
+  "TauNode120": {
+    "node": "Racket",
+    "planet": "Fornax",
+    "enemy": "Fornax Drowners",
+    "type": "Racket",
+    "tileset": "Fornax"
+  },
+  "TauNode122": {
+    "node": "Spy",
+    "planet": "Fornax",
+    "enemy": "Fornax Drowners",
+    "type": "Spy",
+    "tileset": "Fornax"
+  },
+  "TauNode124": {
+    "node": "Survival",
+    "planet": "Fornax",
+    "enemy": "Fornax Drowners",
+    "type": "Survival",
+    "tileset": "Fornax"
+  },
+  "TauNode151": {
+    "node": "Olivine",
+    "planet": "Perita",
+    "enemy": "Sump Dazannah",
+    "type": "Exterminate",
+    "tileset": "Tau Perita"
+  },
+  "TauNode152": {
+    "node": "Ooid",
+    "planet": "Perita",
+    "enemy": "Sump Dazannah",
+    "type": "Sandstorm Survival",
+    "tileset": "Tau Perita"
+  },
+  "TauNode153": {
+    "node": "Garnet",
+    "planet": "Perita",
+    "enemy": "Sump Dazannah",
+    "type": "Assassination",
+    "tileset": "Tau Perita"
+  },
+  "TauNode154": {
+    "node": "Silica",
+    "planet": "Perita",
+    "enemy": "Sump Dazannah",
+    "type": "Engineer Defense",
+    "tileset": "Tau Perita"
+  },
+  "TauNode155": {
+    "node": "Coral",
+    "planet": "Perita",
+    "enemy": "Sump Dazannah",
+    "type": "Harvest",
+    "tileset": "Tau Perita"
+  },
+  "TauNode156": {
+    "node": "Basalt",
+    "planet": "Perita",
+    "enemy": "Sump Dazannah",
+    "type": "Convoy",
+    "tileset": "Tau Perita"
   }
 }
 
@@ -3278,7 +3362,11 @@ fissure_parser = {
         "Steel Path Void Cascade": 3,
         "Void Cascade": 5,
         "Void Flood": 5,
-        "Alchemy": 5
+        "Alchemy": 5,
+        "Sandstorm Survival": 5,
+        "Engineer Defense": 5,
+        "Harvest": 5,
+        "Convoy": 5
     }
 }
 

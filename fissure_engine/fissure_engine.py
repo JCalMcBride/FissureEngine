@@ -2,10 +2,9 @@ import itertools
 import json
 import time
 from collections import defaultdict, deque, OrderedDict
-from copy import copy, deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.request import urlopen
 from ordered_set import OrderedSet
 
@@ -14,6 +13,23 @@ import aiohttp
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from .common import fissure_parser, sol_nodes, fissure_types, SORT_ORDER, logger
+
+_UNAVAILABLE = 'N/A'
+_DEFAULT_TIER = 5
+
+
+class _UnavailableField(str):
+    """Render missing values even when a caller supplies a datetime format."""
+
+    def __format__(self, format_spec):
+        return str(self)
+
+
+_UNAVAILABLE_FIELD = _UnavailableField(_UNAVAILABLE)
+
+
+def _name_or_unavailable(value):
+    return value if isinstance(value, str) and value else _UNAVAILABLE
 
 
 class BoundedOrderedSet:
@@ -40,10 +56,10 @@ class Fissure:
     enemy: str
     era: str
     tier: int
-    expiry: datetime
+    expiry: Optional[datetime]
     fissure_type: str
-    activation: datetime
-    duration: timedelta
+    activation: Optional[datetime]
+    duration: Optional[timedelta]
 
     def __eq__(self, other):
         if isinstance(other, Fissure):
@@ -157,8 +173,10 @@ class FissureEngine:
                         field.append([])  # Start a new list for the new fissure type
                 prev_fissure_type = fissure.fissure_type
 
+            display_fields = {name: _UNAVAILABLE_FIELD if value is None else value
+                              for name, value in vars(fissure).items()}
             for field_name, format_string in field_formats:
-                formatted_value = preprocess_format_string(format_string, fissure).format(**fissure.__dict__)
+                formatted_value = preprocess_format_string(format_string, fissure).format(**display_fields)
                 result[field_name][-1].append(formatted_value)  # Append to the last list for the current fissure type
 
         return result
@@ -200,28 +218,20 @@ class FissureEngine:
 
     @staticmethod
     def get_node_data(node_name):
-        node = sol_nodes[node_name]
-        if node_name in fissure_parser['mission_overrides']:
-            mission = fissure_parser['mission_overrides'][node_name]
-        else:
-            mission = node['type']
-
-        if 'tileset' not in node:
-            tileset = "Space"
-        else:
-            tileset = node['tileset']
-
-        return mission, node['node'], node['planet'], tileset, node['enemy']
+        node_name = _name_or_unavailable(node_name)
+        node = sol_nodes.get(node_name, {})
+        mission = fissure_parser['mission_overrides'].get(node_name) or node.get('type') or _UNAVAILABLE
+        default_tileset = 'Space' if node and node_name.startswith('CrewBattleNode') else _UNAVAILABLE
+        return (mission, node.get('node') or node_name, node.get('planet') or _UNAVAILABLE,
+                node.get('tileset') or default_tileset, node.get('enemy') or _UNAVAILABLE)
 
     @staticmethod
     def get_fissure_data(fissure, fissure_type, mission):
-        era = fissure_parser['era'][fissure[fissure_parser["era_key"][fissure_type]]]
-
-        if f"{fissure_type} {mission}" in fissure_parser['tier']:
-            tier = fissure_parser['tier'][f"{fissure_type} {mission}"]
-        else:
-            tier = fissure_parser['tier'][mission]
-
+        era_key = fissure_parser['era_key'][fissure_type]
+        era_code = _name_or_unavailable(fissure.get(era_key))
+        era = fissure_parser['era'].get(era_code, era_code)
+        tiers = fissure_parser['tier']
+        tier = tiers.get(f"{fissure_type} {mission}", tiers.get(mission, _DEFAULT_TIER))
         return era, tier
 
     def classify_fissure_type(self, fissure):
@@ -233,12 +243,20 @@ class FissureEngine:
             return self.FISSURE_TYPE_NORMAL
 
     @staticmethod
+    def _get_world_state_datetime(fissure, field):
+        try:
+            timestamp = int(fissure[field]['$date']['$numberLong']) // 1000
+            return datetime.fromtimestamp(timestamp)
+        except (KeyError, TypeError, ValueError, OverflowError, OSError):
+            return None
+
+    @staticmethod
     def get_expiry_datetime(fissure):
-        return datetime.fromtimestamp(int(fissure['Expiry']['$date']['$numberLong']) // 1000)
+        return FissureEngine._get_world_state_datetime(fissure, 'Expiry')
 
     @staticmethod
     def get_activation_datetime(fissure):
-        return datetime.fromtimestamp(int(fissure['Activation']['$date']['$numberLong']) // 1000)
+        return FissureEngine._get_world_state_datetime(fissure, 'Activation')
 
     def add_fissure(self, fissure, fissure_type):
         self.fissure_lists[fissure_type].append(fissure)
@@ -248,42 +266,51 @@ class FissureEngine:
             fissure_list.clear()
 
     async def build_fissure_list(self, data_url="https://api.warframe.com/cdn/worldState.php"):
-        old_fissures = deepcopy(self.fissure_lists)
         world_state = await self.get_world_state(data_url=data_url)
-        self.clear_fissure_lists()
+        active_missions = world_state['ActiveMissions']
+        void_storms = world_state['VoidStorms']
+        if not isinstance(active_missions, list) or not isinstance(void_storms, list):
+            raise ValueError('World state must contain ActiveMissions and VoidStorms lists')
+
+        fissures_with_types = itertools.chain(
+            ((fissure, self.classify_fissure_type(fissure)) for fissure in active_missions),
+            ((fissure, self.FISSURE_TYPE_VOID_STORMS) for fissure in void_storms),
+        )
+        next_fissures = {fissure_type: [] for fissure_type in self.fissure_lists}
+        parsed_fissures = []
         new_fissures = []
         changed_fissure_types = []
+        now = datetime.now()
 
-        for fissure in world_state["ActiveMissions"] + world_state['VoidStorms']:
-            fissure_type = self.classify_fissure_type(fissure)
+        for fissure, fissure_type in fissures_with_types:
             expiry = self.get_expiry_datetime(fissure)
-            activation = self.get_activation_datetime(fissure)
-            duration = expiry - activation
-
-            if expiry < datetime.now():
+            if expiry is not None and expiry < now:
                 continue
 
-            mission, location, planet, tileset, enemy = self.get_node_data(fissure['Node'])
+            activation = self.get_activation_datetime(fissure)
+            duration = expiry - activation if expiry is not None and activation is not None else None
+            mission, location, planet, tileset, enemy = self.get_node_data(fissure.get('Node'))
+            if mission == _UNAVAILABLE:
+                mission = _name_or_unavailable(fissure.get('MissionType'))
             era, tier = self.get_fissure_data(fissure, fissure_type, mission)
 
             fissure_obj = Fissure(location, mission, planet, tileset, enemy, era, tier, expiry, fissure_type, activation, duration)
+            next_fissures[fissure_type].append(fissure_obj)
+            parsed_fissures.append((hash(fissure_obj), fissure_obj))
 
-            self.add_fissure(fissure_obj, fissure_type)
+        for fissure_type, fissure_list in next_fissures.items():
+            fissure_list.sort(key=lambda fissure: (SORT_ORDER.get(fissure.era, len(SORT_ORDER)),
+                                                  fissure.era, fissure.expiry or datetime.max))
+            if self.last_update is not None and set(self.fissure_lists[fissure_type]) != set(fissure_list):
+                changed_fissure_types.append(fissure_type)
 
-            fissure_hash = hash(fissure_obj)
+        for fissure_type, fissure_list in next_fissures.items():
+            self.fissure_lists[fissure_type][:] = fissure_list
+
+        for fissure_hash, fissure_obj in parsed_fissures:
             if fissure_hash not in self.seen_fissures:
                 new_fissures.append(fissure_obj)
                 self.seen_fissures.add(fissure_hash)
-
-        for fissure_type, fissure_list in self.fissure_lists.items():
-            fissure_list.sort(key=lambda fissure: (SORT_ORDER[fissure.era], fissure.expiry))
-
-        if self.last_update is not None:
-            for fissure_type, fissure_list in self.fissure_lists.items():
-                old_fissure_hashes = set(hash(fissure) for fissure in old_fissures[fissure_type])
-                new_fissure_hashes = set(hash(fissure) for fissure in fissure_list)
-                if old_fissure_hashes != new_fissure_hashes:
-                    changed_fissure_types.append(fissure_type)
 
         if self.last_update is None:
             new_fissures.clear()
@@ -305,7 +332,9 @@ class FissureEngine:
 
         for fissure_type, fissures in self.fissure_lists.items():
             for era, group in itertools.groupby(fissures, key=lambda fissure: fissure.era):
-                soonest_expiries[fissure_type][era] = next(group).expiry
+                expiry = next(group).expiry
+                if expiry is not None:
+                    soonest_expiries[fissure_type][era] = expiry
 
         return soonest_expiries
 
@@ -323,14 +352,16 @@ class FissureEngine:
 
         for fissure_type, fissures in self.fissure_lists.items():
             # Pre-filter fissures based on era_list
-            fissures = filter(lambda fissure: fissure.era in era_list, fissures)
+            fissures = filter(lambda fissure: fissure.era in era_list and fissure.expiry is not None, fissures)
             for era, group in itertools.groupby(fissures, key=lambda fissure: fissure.era):
                 sorted_expiries = sorted(group, key=lambda fissure: fissure.expiry, reverse=True)
                 last_expiries[fissure_type][era] = sorted_expiries[0].expiry - timedelta(minutes=3)
 
         return last_expiries
 
-    def format_time_remaining(self, expiry: datetime, display_type: str = DISPLAY_TYPE_TIME_LEFT):
+    def format_time_remaining(self, expiry: Optional[datetime], display_type: str = DISPLAY_TYPE_TIME_LEFT):
+        if expiry is None:
+            return _UNAVAILABLE
         expiry_timestamp = expiry.timestamp()
         if display_type == self.DISPLAY_TYPE_TIME_LEFT:
             now = datetime.now()
